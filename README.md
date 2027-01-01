@@ -16,7 +16,7 @@ An open source heads-up display, voice and hand control, AI camera shots, Room t
 </div>
 
 > [!IMPORTANT]
-> Everything here has been flown in Wingman's own simulator. **It has not yet been flown on a real DJI Neo 2.** The Wi-Fi link comes from community projects that did fly one, on firmware 01.00.0500. Read [what has been tested](docs/TESTED.md) before you connect a drone.
+> Wingman has only been flown in its own simulator. **It has not yet been flown on a real DJI Neo 2,** and voice and hand control still need testing by real people. The Wi-Fi link comes from community projects that did fly one, on firmware 01.00.0500. Read [what has been tested](docs/TESTED.md) before you connect a drone.
 
 ## What it does
 
