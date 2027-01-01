@@ -1,0 +1,29 @@
+name: Problem
+description: Something does not work in the simulator, with the webcam, or in the HUD.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Source
+      options: [Simulator, Webcam, DJI Neo 2]
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: What the terminal printed
+      description: Remove Wi-Fi names, positions and keys.
+      render: text

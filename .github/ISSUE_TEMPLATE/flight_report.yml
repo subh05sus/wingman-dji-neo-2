@@ -1,0 +1,42 @@
+name: Flight report
+description: You tried Wingman with a real DJI Neo 2. Tell us how it went, also if it did not work.
+title: "Flight report: firmware "
+labels: [flight report]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out serial numbers, Wi-Fi names, passwords and your position.
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware of the drone
+      placeholder: 01.00.0500
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      options:
+        - label: Found over Bluetooth and approved with the power button
+        - label: Joined the drone's Wi-Fi
+        - label: Live picture
+        - label: Obstacle braking was read back as on
+        - label: Take-off
+        - label: Flying with keys or the pad
+        - label: Land
+        - label: Lock-on and a shot
+        - label: The phone page during the flight
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened
+      description: Where you flew (indoors or outdoors), what surprised you, and messages from the terminal.
+    validations:
+      required: true
