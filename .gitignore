@@ -1,0 +1,16 @@
+# yours: photos, rooms, settings, drone pairing and the access token
+data/
+
+# downloaded or built by setup.sh
+.venv/
+models/*
+!models/SHA256.json
+web/node_modules/
+web/dist/
+web/public/mp/
+
+__pycache__/
+.pytest_cache/
+.code-review-graph/
+.DS_Store
+*.log
