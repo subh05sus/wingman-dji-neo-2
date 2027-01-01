@@ -3,13 +3,17 @@
 Everything is a textured flat plane: ground, walls, roofs, and cut-outs that face the camera.
 Planes are drawn from far to near. There are two scenes: a town square and a furnished room.
 """
+import json
 import math
+import struct
 
 import cv2
 import numpy as np
 
 FOV = 80.
 NEAR = .12
+GRASS = np.array((96, 152, 118), np.float32)
+_packed = {}
 
 
 def camera_matrix(width, height, fov=FOV):
@@ -291,10 +295,14 @@ class World:
         self.indoor = scene == 'room'
         self.shadow = mip(_shadow())
         self.fog = np.array((226, 206, 182), np.float32)
+        self.sky = None
         (self._room if self.indoor else self._town)()
         self.start = (0., -.9, 0.) if self.indoor else (0., -17., 0.)
         self.start_yaw = 0.
         self.bounds = (-2.75, 2.75, -2.6, 2.6, 2.6) if self.indoor else (-75, 75, -75, 75, 120)
+        o, u, v = (np.array([getattr(p, k) for p in self.planes]) for k in ('origin', 'u', 'v'))
+        self._corners = np.stack([o, o + u, o + u + v, o + v], 1)
+        self._normals = np.array([p.normal for p in self.planes])
 
     # -------------------------------------------------------- town square
     def _town(self):
@@ -513,6 +521,32 @@ class World:
             cv2.rectangle(img, (x, top), (x + 34, 248), tuple(float(v) for v in r.integers(90, 160, 3)), -1)
         return img.astype(np.uint8)
 
+    # ---------------------------------------------- for the graphics chip
+    def packed(self):
+        """The whole scene as one file, so that the HUD can draw it itself: length, JSON, then the textures."""
+        if self.scene in _packed:
+            return _packed[self.scene]
+        textures, known, blobs = [], {}, []
+
+        def add(levels, fine=True):
+            texture = levels[0] if fine or min(levels[0].shape[:2]) < 400 else levels[1]
+            if id(levels) not in known:
+                clear = texture.shape[2] == 4
+                data = cv2.imencode('.png', texture, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1] if clear else cv2.imencode('.jpg', texture, [cv2.IMWRITE_JPEG_QUALITY, 92])[1]
+                known[id(levels)] = len(textures)
+                textures.append({'size': len(data), 'type': 'image/png' if clear else 'image/jpeg'})
+                blobs.append(data.tobytes())
+            return known[id(levels)]
+        planes = [{'texture': add(p.levels, p.first), 'origin': p.origin.tolist(), 'u': p.u.tolist(), 'v': p.v.tolist()} for p in self.planes]
+        cutouts = [{'textures': [add(t) for t in c.textures], 'x': c.x, 'y': c.y, 'z': c.z, 'width': c.width, 'height': c.height, 'shadow': c.shadow,
+                    'path': c.path and {'points': [list(map(float, p)) for p in c.path[0]], 'speed': float(c.path[1]), 'offset': float(c.path[2])}} for c in self.cutouts]
+        sky = None if self.sky is None else [self.sky]
+        about = {'scene': self.scene, 'planes': planes, 'cutouts': cutouts, 'shadow': add(self.shadow), 'sky': None if sky is None else add(sky), 'fog': None if self.indoor else self.fog[::-1].tolist(),
+                 'ground': GRASS[::-1].tolist(), 'near': NEAR, 'fov': FOV, 'textures': textures}
+        text = json.dumps(about).encode()
+        _packed[self.scene] = struct.pack('<I', len(text)) + text + b''.join(blobs)
+        return _packed[self.scene]
+
     # ---------------------------------------------------------- drawing
     def advance(self, t):
         for c in self.cutouts:
@@ -525,17 +559,26 @@ class World:
             return True
         return any(abs(x - bx) < w / 2 + margin and abs(y - by) < d / 2 + margin and z < h + margin * .5 for bx, by, w, d, h in self.solids)
 
+    def _visible(self, position, R):
+        """Which planes can be in the picture, all worked out at once: most of a town is behind you or to the side."""
+        q = (self._corners - position) @ R.T
+        x, y, z = q[..., 0], q[..., 1], q[..., 2]
+        side, tall = self.width / 2 / self.K[0, 0] * z, self.height / 2 / self.K[0, 0] * z
+        gone = (z < NEAR).all(1) | (x > side).all(1) | (x < -side).all(1) | (y > tall).all(1) | (y < -tall).all(1)
+        return ~gone & (((position - self._corners[:, 0]) * self._normals).sum(1) > 0)
+
     def render(self, position, yaw, pitch):
         W, H = self.width, self.height
         position = np.asarray(position, float)
         R = rotation(yaw, pitch)
         KR = self.K @ R
         f = self.K[0, 0]
+        horizon = H / 2 + f * math.tan(math.radians(max(-89., min(89., pitch))))
         if self.indoor:
             img = np.full((H, W, 3), 200, np.uint8)
         else:
-            img = self._backdrop(yaw, pitch, f)
-        horizon = H / 2 + f * math.tan(math.radians(max(-89., min(89., pitch))))
+            img = np.empty((H, W, 3), np.uint8)
+            self._backdrop(img, yaw, pitch, f, min(H, max(0, math.ceil(horizon + 1))))
         for plane in self.planes:
             if plane.first:
                 if self.indoor:
@@ -548,8 +591,8 @@ class World:
                 self._draw(img, self.shadow, (c.x - r, c.y + r, c.z + .01), (2 * r, 0, 0), (0, -2 * r, 0), position, KR, R)
         right = R[0]
         jobs = []
-        for plane in self.planes:
-            if not plane.first and plane.normal @ (position - plane.origin) > 0:
+        for plane, seen in zip(self.planes, self._visible(position, R)):
+            if seen and not plane.first:
                 jobs.append((np.linalg.norm(plane.center - position), plane.levels, plane.origin, plane.u, plane.v))
         for c in self.cutouts:
             u, v = right * c.width, np.array((0, 0, -c.height))
@@ -560,35 +603,40 @@ class World:
             self._draw(img, levels, origin, u, v, position, KR, R, 0 if self.indoor else 1 - math.exp(-distance / 190))
         return img
 
-    def _backdrop(self, yaw, pitch, f):
-        W, H = self.width, self.height
-        per = 2880 / 360
+    def _backdrop(self, img, yaw, pitch, f, rows):
+        """The sky, down to the horizon. Its rows and columns are independent, so two quick one-way steps are enough."""
+        if rows <= 0:
+            return
+        W, per = self.width, 2880 / 360
         half = math.degrees(math.atan(W / 2 / f))
         left = ((yaw - half) % 360) * per
-        x = np.linspace(left, left + 2 * half * per, W, dtype=np.float32)
-        up = pitch - np.degrees(np.arctan((np.arange(H) - H / 2) / f))
-        y = np.clip(690 - up * 690 / 90, 0, 699).astype(np.float32)
-        return cv2.remap(self.sky, np.tile(x, (H, 1)), np.tile(y[:, None], (1, W)), cv2.INTER_LINEAR)
+        up = pitch - np.degrees(np.arctan((np.arange(rows) - self.height / 2) / f))
+        y = np.clip(690 - up * 690 / 90, 0, 699)
+        y0, y1, x0 = int(y[0]), min(700, int(y[-1]) + 2), int(left)
+        x1 = min(self.sky.shape[1], math.ceil(left + 2 * half * per) + 1)
+        scale = 2 * half * per / W
+        part = cv2.warpAffine(self.sky[y0:y1, x0:x1], np.array([[scale, 0, left - x0], [0, .5, 0]]), (W, (y1 - y0) * 2 - 1), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        np.take(part, np.minimum(np.rint((y - y0) * 2).astype(int), len(part) - 1), 0, img[:rows])
 
     def _ground(self, img, plane, position, KR, R, horizon, f, pitch):
-        H = self.height
+        H, W = self.height, self.width
         top = int(max(0, math.ceil(horizon + 1)))
         if top >= H:
             return
         rows = np.arange(top, H)
         down = np.radians(-pitch) + np.arctan((rows - H / 2) / f)
         far = max(.3, position[2]) / np.maximum(np.sin(np.clip(down, 1e-3, math.pi - 1e-3)), 1e-3)
-        haze = (1 - np.exp(-far / 190))[:, None, None]
-        img[top:H] = (np.array((96, 152, 118), np.float32) * (1 - haze) + self.fog * haze).astype(np.uint8)
+        haze = (1 - np.exp(-far / 190))[:, None]
+        img[top:H] = (GRASS * (1 - haze) + self.fog * haze).astype(np.uint8)[:, None]
         cuts = [top] + [top + int(np.searchsorted(-far, -d)) for d in (60, 26, 11)] + [H]
         for y0, y1 in zip(cuts, cuts[1:]):
             if y1 > y0:
                 self._draw(img, plane.levels, plane.origin, plane.u, plane.v, position, KR, R, rows=(y0, y1), distance=float(far[min(len(far) - 1, (y0 + y1) // 2 - top)]))
-        fade = np.minimum(haze, .96)
-        if far[0] > 25:
-            n = int(np.searchsorted(-far, -8))
-            part = img[top:top + n].astype(np.float32)
-            img[top:top + n] = (part * (1 - fade[:n]) + self.fog * fade[:n]).astype(np.uint8)
+        n = int(np.searchsorted(-far, -8)) if far[0] > 25 else 0
+        if n:
+            fade = np.repeat(np.minimum(haze[:n], .96).astype(np.float32), W, 1)
+            part = img[top:top + n]
+            part[:] = cv2.blendLinear(part, np.full_like(part, self.fog.astype(np.uint8)), 1 - fade, fade)
 
     def _draw(self, img, levels, origin, u, v, position, KR, R, haze=0., rows=None, distance=None):
         H, W = img.shape[:2]
@@ -630,10 +678,13 @@ class World:
         cv2.fillConvexPoly(mask, poly, 255, cv2.LINE_8, 4)
         target = img[y0:y1, x0:x1]
         if haze > .02:
-            color = warped[..., :3]
-            warped[..., :3] = cv2.addWeighted(color, 1 - haze, np.full_like(color, self.fog.astype(np.uint8)), haze, 0)
+            mix = np.eye(texture.shape[2], texture.shape[2] + 1) * (1 - haze)
+            mix[:3, -1] = self.fog * haze
+            if texture.shape[2] == 4:
+                mix[3, 3] = 1
+            warped = cv2.transform(warped, mix)
         if texture.shape[2] == 3:
             cv2.copyTo(warped, mask, target)
             return
-        alpha = cv2.bitwise_and(warped[..., 3], mask).astype(np.float32)[..., None] / 255
-        target[:] = (target * (1 - alpha) + warped[..., :3] * alpha).astype(np.uint8)
+        alpha = cv2.bitwise_and(warped[..., 3], mask).astype(np.float32) / 255
+        target[:] = cv2.blendLinear(target, cv2.cvtColor(warped, cv2.COLOR_BGRA2BGR), 1 - alpha, alpha)

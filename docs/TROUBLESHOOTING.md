@@ -12,6 +12,8 @@
 
 **macOS refuses to open `Wingman.command`**: open Terminal in the folder and run `./wingman` instead.
 
+**The picture is slow or jumps**: update to the newest version and restart Wingman. In the practice town it should move at about 60 pictures a second. If it does not, other programs may be using the whole Mac: open Activity Monitor, sort by CPU, and close what you do not need. In Chrome, check that Settings, System, "Use graphics acceleration when available" is on.
+
 ## Voice and hands
 
 **It does not hear me**: use Chrome, and allow the microphone for `localhost:4817`. Speech recognition needs the internet.

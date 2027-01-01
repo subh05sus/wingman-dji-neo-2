@@ -44,9 +44,11 @@ export const live = {
   telemetry: { state: 'offline', airborne: false, battery: null, altitude: null, speed: null, vz: 0, yaw: null, pitch: 0, roll: 0, gimbal: 0, satellites: null, x: 0, y: 0, distance: 0, flight_seconds: 0, recording: false, message: '', braking: '', program: null, progress: null, fps: 0 } as Telemetry,
   boxes: [] as { id: number; label: string; score: number; box: Box }[],
   lock: null as null | { label: string; state: string; score: number; box: Box },
-  pose: [0, 0, 0, 0, 0], width: 1280, height: 720, trail: [] as [number, number, number][], pin: null as [number, number] | null,
+  pose: [0, 0, 0, 0, 0], seen: null as [number, number] | null, taken: 0, own: false, width: 1280, height: 720, trail: [] as [number, number, number][], pin: null as [number, number] | null,
 }
 export const onPicture = new Set<(picture: ImageBitmap, kind: number) => void>()
+/** Where the simulated camera is: seconds, x, y, z, yaw, pitch, and the take-off point x, y. */
+export const onView = new Set<(view: number[]) => void>()
 export const onTelemetry = new Set<() => void>()
 export const onEvent = new Set<(event: any) => void>()
 
@@ -98,11 +100,11 @@ function handle(e: any) {
       onTelemetry.forEach((l) => l())
       return
     }
-    case 'vision': live.boxes = e.boxes; live.lock = e.lock; if ((e.lock?.label ?? null) !== state.locked) set({ locked: e.lock?.label ?? null }); return
+    case 'vision': live.boxes = e.boxes; live.lock = e.lock; live.seen = e.seen ?? null; live.taken = performance.now() / 1000 - (e.age ?? 0); if ((e.lock?.label ?? null) !== state.locked) set({ locked: e.lock?.label ?? null }); return
     case 'hello':
       set({ source: e.source, title: e.title, fov: e.fov, mode: e.mode, settings: e.settings, personas: e.personas, shots: e.shots, pending: e.pending, jobs: e.jobs, recording: e.recording, scan: e.scan, hunt: e.hunt,
         film: e.film, game: e.game, track: e.track, linkMode: e.link_mode, scene: e.scene, labels: e.labels })
-      return
+      break
     case 'source': live.trail = []; live.pin = null; live.boxes = []; live.lock = null; set({ source: e.source, title: e.title, fov: e.fov, linkMode: e.mode, scene: e.scene, drones: [], message: '' }); break
     case 'speaking': line({ id: e.id, who: 'wingman', text: e.text, live: true }); break
     case 'say': line({ id: e.id, who: e.who, text: e.text, error: e.error }); break
@@ -145,12 +147,17 @@ export function connect() {
   ws.onmessage = async (m) => {
     if (typeof m.data === 'string') return handle(JSON.parse(m.data))
     const kind = new Uint8Array(m.data, 0, 1)[0]
+    if (kind === 3) {
+      const v = new DataView(m.data, 1)
+      const view = [v.getFloat64(0, true), ...[8, 12, 16, 20, 24, 28, 32].map((o) => v.getFloat32(o, true))]
+      return onView.forEach((l) => l(view))
+    }
     try {
       if (kind === 1) {
         const v = new DataView(m.data, 1, 20)
         const pose = [0, 4, 8, 12, 16].map((o) => v.getFloat32(o, true))
         const picture = await createImageBitmap(new Blob([new Uint8Array(m.data, 21)], { type: 'image/jpeg' }))
-        live.pose = pose; live.width = picture.width; live.height = picture.height
+        if (!live.own) { live.pose = pose; live.width = picture.width; live.height = picture.height }
         onPicture.forEach((l) => l(picture, 1))
         picture.close()
       } else {
@@ -166,3 +173,5 @@ export function connect() {
 const alive = () => send({ type: 'alive', shown: !document.hidden })
 setInterval(alive, 1000)
 document.addEventListener('visibilitychange', alive)
+
+if (new URLSearchParams(location.search).has('test')) (window as any).live = live

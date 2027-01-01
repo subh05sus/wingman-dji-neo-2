@@ -14,7 +14,7 @@ import secrets
 import threading
 import time
 
-from .core import wrap
+from .core import urgent, wrap
 from .links import Link
 
 NEUTRAL = (0., 0., 0., 0.)
@@ -201,6 +201,7 @@ class Pilot:
             self.hub.emit('program', name=None, title=program.title, result=result)
 
     def _run(self):
+        urgent()
         last = time.monotonic()
         while self.running.is_set():
             now = time.monotonic()

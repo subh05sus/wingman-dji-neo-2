@@ -1,7 +1,10 @@
 """The pieces everything else shares: telemetry, the newest picture, and events."""
+import ctypes
 import math
+import sys
 import threading
 import time
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 
 import cv2
@@ -44,6 +47,13 @@ class Telemetry:
         return out
 
 
+def urgent():
+    """Put this thread first in the queue on a busy Mac. Flying and pictures must not wait for other programs."""
+    if sys.platform == 'darwin':
+        with suppress(OSError, AttributeError):
+            ctypes.CDLL(None).pthread_set_qos_class_self_np(0x21, 0)     # user interactive
+
+
 def wrap(degrees):
     return (degrees + 180) % 360 - 180
 
@@ -59,7 +69,16 @@ class Frames:
         self.pose = None
         self._jpeg = (0, b'')
         self._jpeg_lock = threading.Lock()
+        self._wishes = {}
         self.rate = 0.
+
+    def want(self, rate, seconds=1.):
+        """Ask a simulated camera for more pictures a second, for a moment. Real cameras ignore it."""
+        self._wishes[rate] = time.monotonic() + seconds
+
+    def wanted(self, least=10):
+        now = time.monotonic()
+        return max([least, *(rate for rate, until in list(self._wishes.items()) if until > now)])
 
     def put(self, image, pose=None, jpeg=None):
         with self.changed:

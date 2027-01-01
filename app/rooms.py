@@ -86,6 +86,7 @@ class Rooms:
             radius = .5 if self.pilot.link.kind != 'sim' else .7
 
             def view(t):
+                self.frames.want(24)
                 shot, _, pose = self.frames.latest()
                 if shot is not None:
                     self._take(shot.copy(), pose)
@@ -110,6 +111,7 @@ class Rooms:
     def _watch(self):
         picker, number = Picker(), 0
         while not self.ending.is_set() and self.taken < self.MOST:
+            self.frames.want(24)
             image, number, pose = self.frames.wait(number)
             if image is not None and (chosen := picker.feed(image)) is not None:
                 self._take(chosen, pose if chosen is image and self.pilot.link.telemetry().airborne else None)

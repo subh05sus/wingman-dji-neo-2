@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The HUD draws the practice town and room with the graphics chip, 60 pictures a second while flying. Wingman sends it only the drone's position. Python draws about 10 pictures a second for the detector, and 24 while recording, scanning or locked on
+- The HUD no longer uses blurred shadows and glass, and stops redrawing when nothing moves
+- Flying and video threads go first on a busy Mac
+- People who walk keep one box and one identity, so they are no longer counted twice
+
 ## 0.1.0 (1 January 2027)
 
 The first public version. Flown in the simulator only; see [what has been tested](docs/TESTED.md).

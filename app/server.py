@@ -24,6 +24,7 @@ from aiohttp import WSMsgType, web
 from . import media
 from .brain import picture
 from .config import DATA, PRIVATE, ROOT, token
+from .core import urgent
 from .links import WebcamLink
 from .studio import ACTIONS, Wingman
 
@@ -102,6 +103,8 @@ class Server:
         wake = asyncio.Event()
 
         def put(event):
+            if event['type'] == 'source':
+                state['want'] = 'jpeg'      # until the page has loaded the new scene
             if event['type'] in ('vision', 'speaking'):
                 latest[event['type']] = event
             elif not queue.full():
@@ -139,7 +142,17 @@ class Server:
         async def send_pictures():
             sent = depth = 0
             while True:
-                frames = self.man.frames
+                frames, link = self.man.frames, self.man.pilot.link
+                if state['want'] == 'pose' and link.kind == 'sim':      # the page draws the scene itself and only needs to know where the camera is
+                    if state['shown']:
+                        t, x, y, z, yaw, pitch = link.view()
+                        await ws.send_bytes(b'\3' + struct.pack('<d7f', t, x, y, z, yaw, pitch, *link.model.home))
+                        if self.man.mode == 'depth' and self.man.vision.depth_picture[0] != depth:
+                            depth, data = self.man.vision.depth_picture
+                            await ws.send_bytes(b'\2' + data)
+                    await asyncio.sleep(1 / 60 if state['shown'] else .2)
+                    continue
+                frames.want(24)
                 if not state['shown'] or not state['ready'] or frames.number == sent or self.man.pilot.link.kind == 'webcam' and self.man.mode != 'depth':
                     await asyncio.sleep(.012)
                     continue
@@ -169,6 +182,8 @@ class Server:
                     kind = data.get('type')
                     if kind == 'drawn':
                         state['ready'] = True
+                    elif kind == 'want':
+                        state['want'] = 'pose' if data.get('what') == 'pose' else 'jpeg'
                     elif kind == 'alive':
                         state['shown'] = bool(data.get('shown', True))
                         self.man.pilot.heartbeat()
@@ -364,6 +379,7 @@ class Server:
         sent = 0
         with suppress(ConnectionError, asyncio.CancelledError):
             while True:
+                self.man.frames.want(20)
                 if self.man.frames.number == sent:
                     await asyncio.sleep(.02)
                     continue
@@ -412,10 +428,17 @@ class Server:
     def app(self):
         app = web.Application(middlewares=[errors, this_mac_only], client_max_size=16 << 20)
         app.add_routes([
-            web.get('/ws', self.socket), web.post('/api/act', self.act), web.get('/api/actions', self.actions), web.post('/api/settings', self.settings), web.get('/api/network', self.network), web.get('/api/library', self.library),
+            web.get('/ws', self.socket), web.post('/api/act', self.act), web.get('/api/actions', self.actions), web.post('/api/settings', self.settings), web.get('/api/network', self.network), web.get('/api/scene/{name}', self.scene), web.get('/api/library', self.library),
             web.get('/media/{name}', self.media_file), web.delete('/media/{name}', self.media_delete), web.get('/rooms/{id}/{name}', self.room_file), web.get('/api/scan/live', self.scan_live), web.post('/api/scan/upload', self.scan_upload),
             web.post('/api/track', self.track_upload), web.get('/api/track', self.track_file), web.get('/api/phone', self.phone_info), web.post('/api/phone', self.phone_switch), web.get('/', self.page), web.get('/{name:.+}', self.page)])
         return app
+
+    async def scene(self, request):
+        """The practice world for the HUD, which draws it with the graphics chip."""
+        world = getattr(self.man.pilot.link, 'world', None)
+        if world is None or world.scene != request.match_info['name']:
+            raise web.HTTPNotFound
+        return web.Response(body=await asyncio.to_thread(world.packed), content_type='application/octet-stream', headers={'Cache-Control': 'no-cache'})
 
     async def page(self, request):
         name = request.match_info.get('name') or 'index.html'
@@ -429,6 +452,7 @@ class Server:
         return web.FileResponse(path, headers={'Cache-Control': 'no-cache' if path.name == 'index.html' else 'max-age=86400'})
 
     async def run(self, browser=True):
+        urgent()
         self.man.hub.listeners.add(self._phone_listen)
         runner = web.AppRunner(self.app(), access_log=None)
         await runner.setup()

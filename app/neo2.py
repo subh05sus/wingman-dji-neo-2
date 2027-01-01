@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import PRIVATE, ROOT
-from .core import Telemetry
+from .core import Telemetry, urgent
 from .links import Link, from_gps
 
 WARNINGS = {
@@ -310,6 +310,7 @@ class Neo2Link(Link):
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
         def pictures():
+            urgent()
             size = w * h * 3
             while len(data := decoder.stdout.read(size)) == size:
                 t = self.telemetry()

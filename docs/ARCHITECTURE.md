@@ -45,7 +45,7 @@ Each layer can only ask the one below it. Claude never sends stick values.
 | `app/shots.py` | Shots, moves, routes, scan path, dance. `Response` learns how fast the drone reacts to the sticks. |
 | `app/links.py` | One interface for the simulator, the webcam and the drone, with the flight model |
 | `app/neo2.py` | Starts the bridge, joins and restores Wi-Fi, decodes video with ffmpeg, checks obstacle braking |
-| `app/world.py` | The practice town and room, drawn in software |
+| `app/world.py` | The practice town and room. Drawn here in software for the detector, photos and recordings, and sent once to the HUD, which draws its own |
 | `app/vision.py` | YOLOX finds 80 kinds of things, ViTTrack holds the lock, Depth Anything V2 draws depth |
 | `app/recon.py`, `app/rooms.py` | Room to 3D |
 | `app/media.py` | Photos, clips, beat detection, film cutting |
@@ -53,7 +53,7 @@ Each layer can only ask the one below it. Claude never sends stick values.
 | `app/commands.py` | Commands that must work at once and offline |
 | `app/server.py` | Local web server, WebSocket, phone page |
 | `app/mcp_server.py` | MCP over stdio, passed on to the running app |
-| `web/src/` | HUD: `feed.ts` draws the picture with WebGL, `hud.ts` the instruments, `room.tsx` the 3D viewer |
+| `web/src/` | HUD: `feed.ts` draws the picture with WebGL, `scene.ts` the practice world from the camera position alone, `hud.ts` the instruments, `room.tsx` the 3D viewer |
 | `bridge/` | Vendored drone link, unchanged. See [PROTOCOL.md](PROTOCOL.md). |
 
 ## Coordinates

@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .core import Telemetry, wrap
+from .core import Telemetry, urgent, wrap
 from .world import World
 
 HOME = (40.78120, -73.96650)   # the practice town pretends to be here
@@ -121,11 +121,12 @@ class Model:
 class VirtualLink(Link):
     """Flight physics without a drone; subclasses decide what the camera shows."""
     can_fly = True
-    RATE = 24
+    RATE = 60
 
     def __init__(self, frames, hub):
         super().__init__(frames, hub)
         self.model = Model()
+        self.began = self.at = time.monotonic()
         self.thread = threading.Thread(target=self._run, name='virtual-drone', daemon=True)
 
     def start(self):
@@ -137,18 +138,16 @@ class VirtualLink(Link):
             self.thread.join(1)
 
     def _blocked(self): return None
-    def _picture(self, model, t): pass
 
     def _run(self):
-        began = last = time.monotonic()
+        urgent()
         while not self.closing.is_set():
             now = time.monotonic()
             with self.lock:
-                steps = max(1, math.ceil((now - last) / .02))
+                steps = max(1, math.ceil((now - self.at) / .02))
                 for _ in range(min(steps, 25)):
-                    self.model.step((now - last) / steps, self._blocked())
-                last = now
-            self._picture(self.model, now - began)
+                    self.model.step((now - self.at) / steps, self._blocked())
+                self.at = now
             self.closing.wait(max(.001, 1 / self.RATE - (time.monotonic() - now)))
 
     def telemetry(self):
@@ -200,15 +199,36 @@ class SimLink(VirtualLink):
         self.has_gps = not self.world.indoor
         if self.world.indoor:
             self.model.HORIZONTAL, self.model.VERTICAL = 1.1, .8
+        self.camera = threading.Thread(target=self._camera, name='virtual-camera', daemon=True)
+
+    def start(self):
+        super().start()
+        self.camera.start()
+
+    def close(self):
+        super().close()
+        if self.camera.is_alive():
+            self.camera.join(1)
 
     def _blocked(self):
         return self.world.blocked
 
-    def _picture(self, model, t):
+    def view(self):
+        """Seconds since the start, and where the camera is: x, y, z, yaw, pitch."""
         with self.lock:
-            p, yaw, camera = (model.x, model.y, max(.12, model.z + .08)), model.yaw, model.camera
-        self.world.advance(t)
-        self.frames.put(self.world.render(p, yaw, camera), pose=(*p, yaw, camera))
+            m = self.model
+            return self.at - self.began, m.x, m.y, max(.12, m.z + .08), m.yaw, m.camera
+
+    def _camera(self):
+        """Pictures for the detector, photos, recordings and the phone. The HUD draws its own, so a few a second are enough until somebody wants more."""
+        while not self.closing.is_set():
+            now = time.monotonic()
+            t, *pose = self.view()
+            self.world.advance(t)
+            image = self.world.render(pose[:3], *pose[3:])
+            if not self.closing.is_set():
+                self.frames.put(image, pose=tuple(pose))
+            self.closing.wait(max(.004, 1 / self.frames.wanted() - (time.monotonic() - now)))
 
     def telemetry(self):
         t = super().telemetry()

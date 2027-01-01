@@ -24,14 +24,50 @@ export function project(x: number, y: number, z: number) {
   return { u: 0.5 + (right / depth) * f, v: 0.5 - ((up / depth) * f * live.width) / live.height, depth, seen: true }
 }
 
+/** Moves a point from a picture taken facing one way (yaw, pitch) to a picture taken facing another way. */
+export function turned(u: number, v: number, from: number[] | null, to: number[] | null) {
+  if (!live.own || !from || !to) return { u, v }
+  if (Math.abs(wrap(from[0] - to[0])) > 60) return { u, v }
+  const wide = Math.tan(rad(get().fov) / 2), tall = (wide * live.height) / live.width, r = (u - 0.5) * 2 * wide, up = (0.5 - v) * 2 * tall
+  const a = rad(from[0] - to[0]), p = rad(from[1]), q = rad(to[1])
+  const ahead = Math.cos(p) - up * Math.sin(p), high = Math.sin(p) + up * Math.cos(p)     // level with the ground, still facing the old way
+  const x = ahead * Math.sin(a) + r * Math.cos(a), y = ahead * Math.cos(a) - r * Math.sin(a), depth = y * Math.cos(q) + high * Math.sin(q)
+  if (depth < 0.1) return { u, v }
+  return { u: 0.5 + x / depth / (2 * wide), v: 0.5 - (high * Math.cos(q) - y * Math.sin(q)) / depth / (2 * tall) }
+}
+
+/** The detector looks at pictures that are a moment old. This follows each box and says where it is by now. */
+class Follow {
+  private known = new Map<string | number, { box: Box; seen: [number, number] | null; taken: number; vx: number; vy: number }>()
+
+  place(id: string | number, box: Box, lag: number): Box {
+    if (!live.own) return box
+    let k = this.known.get(id)
+    if (!k || live.taken - k.taken > 1.2) this.known.set(id, (k = { box, seen: live.seen, taken: live.taken, vx: 0, vy: 0 }))
+    else if (k.box.some((v, i) => v !== box[i])) {
+      const was = turned(k.box[0] + k.box[2] / 2, k.box[1] + k.box[3] / 2, k.seen, live.seen), dt = Math.max(0.04, live.taken - k.taken), keep = Math.exp(-dt / 0.3)
+      const vx = k.vx * keep + ((box[0] + box[2] / 2 - was.u) / dt) * (1 - keep), vy = k.vy * keep + ((box[1] + box[3] / 2 - was.v) / dt) * (1 - keep)
+      this.known.set(id, (k = { box, seen: live.seen, taken: live.taken, vx, vy }))
+    }
+    const ahead = Math.max(0, Math.min(0.45, performance.now() / 1000 - 0.03 - k.taken + lag)), now = turned(box[0] + box[2] / 2, box[1] + box[3] / 2, k.seen, live.pose.slice(3, 5))
+    return [now.u + k.vx * ahead - box[2] / 2, now.v + k.vy * ahead - box[3] / 2, box[2], box[3]]
+  }
+  tidy() { for (const [id, k] of this.known) if (live.taken - k.taken > 3) this.known.delete(id) }
+}
+
+const shade = (color: string) => `rgb(0 8 16 / ${0.5 * Math.min(1, 1.7 * parseFloat(color.slice(color.lastIndexOf('/') + 1)))})`
+
 /** All instruments on one canvas. Values glide to their targets, so the needles feel mechanical. */
 export class Hud {
   private c: CanvasRenderingContext2D
   private shown = { altitude: 0, speed: 0, battery: 100, yaw: 0, roll: 0, pitch: 0, on: 0, home: 0 }
   private lockAt = 0
   private lockBox: Box | null = null
+  private follow = new Follow()
   private lockLabel = ''
   private last = 0
+  private key = ''
+  private until = 0
   private timer = 0
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches
   drag: Box | null = null
@@ -41,7 +77,11 @@ export class Hud {
     const loop = (now: number) => {
       this.timer = requestAnimationFrame(loop)
       if (now - this.last < 30 || document.hidden) return     // about 30 a second is enough and keeps the Mac cool
-      const dt = Math.min(0.1, (now - this.last) / 1000)
+      const dt = Math.min(0.1, (now - this.last) / 1000), s = get(), t = live.telemetry
+      const key = JSON.stringify([canvas.clientWidth, canvas.clientHeight, devicePixelRatio, s.source, s.view, s.settings, s.game, live.boxes, live.own && live.boxes.length + Number(Boolean(live.lock)) ? Math.round(now / 33) : 0, live.lock, live.pin, this.drag, live.pose.map((v) => Math.round(v * 50)),
+        [t.altitude, t.speed, t.battery, t.yaw, t.roll, t.pitch, t.distance].map((v) => Math.round((v ?? 0) * 20)), t.progress, t.program, t.airborne, Math.floor(t.flight_seconds)])
+      if (key !== this.key) { this.key = key; this.until = now + 900 }     // needles need a moment to settle
+      else if (now > this.until) return                                   // nothing moved: nothing to draw
       this.last = now
       this.draw(dt, now)
     }
@@ -53,14 +93,20 @@ export class Hud {
     const c = this.c
     c.font = `${weight} ${size}px "Saira Variable", sans-serif`
     ;(c as any).fontStretch = width < 80 ? 'condensed' : width < 95 ? 'semi-condensed' : 'normal'
-    c.textAlign = align; c.fillStyle = color
+    c.textAlign = align; c.fillStyle = color; c.strokeStyle = shade(color); c.lineWidth = 3.5; c.lineJoin = 'round'
+    c.strokeText(s, x, y)
     c.fillText(s, x, y)
+  }
+  /** A dark edge under every line keeps it readable on bright ground. Blurred shadows would look the same and cost ten times more. */
+  private line(color: string, width: number) {
+    const c = this.c
+    c.strokeStyle = shade(color); c.lineWidth = width + 2.5; c.stroke()
+    c.strokeStyle = color; c.lineWidth = width; c.stroke()
   }
   private arc(x: number, y: number, r: number, from: number, to: number, color: string, width: number) {
     const c = this.c
     c.beginPath(); c.arc(x, y, r, rad(from), rad(to), to < from)
-    c.strokeStyle = 'rgb(2 10 18 / .3)'; c.lineWidth = width + 3; c.stroke()        // a dark edge keeps it readable on bright ground
-    c.strokeStyle = color; c.lineWidth = width; c.stroke()
+    this.line(color, width)
   }
 
   draw(dt: number, now: number) {
@@ -78,10 +124,8 @@ export class Hud {
     shown.on = Math.min(1, shown.on + (this.still ? 1 : dt / 0.7))
     const boot = 1 - (1 - shown.on) ** 3
     c.lineCap = 'butt'
-    c.shadowColor = 'rgb(0 8 16 / .9)'; c.shadowBlur = visor ? 0 : 7
     if (!visor && !helmet) this.world(W, H, now)
     this.instruments(W, H, boot, visor || helmet ? 1.15 : 1, now)
-    c.shadowBlur = 0
   }
 
   private instruments(W: number, H: number, boot: number, big: number, now: number) {
@@ -98,8 +142,7 @@ export class Hud {
         const h = Math.round(shown.yaw) + d, x = X + (h - shown.yaw) * per, edge = 1 - Math.abs(x - X) / (tape / 2)
         if (edge <= 0 || h % 5) continue
         const long = h % 15 === 0, n = ((h % 360) + 360) % 360
-        c.strokeStyle = ink(ICE, Math.min(0.85, edge * 1.6) * (long ? 1 : 0.5) * boot); c.lineWidth = 1.25
-        c.beginPath(); c.moveTo(x, ty); c.lineTo(x, ty + (long ? 9 : 5)); c.stroke()
+        c.beginPath(); c.moveTo(x, ty); c.lineTo(x, ty + (long ? 9 : 5)); this.line(ink(ICE, Math.min(0.85, edge * 1.6) * (long ? 1 : 0.5) * boot), 1.25)
         if (n % 45 === 0) this.text({ 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }[n]!, x, ty - 6, n % 90 ? 12 : 15, ink(WHITE, Math.min(1, edge * 2) * boot), 'center', 600)
         else if (n % 15 === 0) this.text(String(n), x, ty - 6, 11, ink(ICE, Math.min(0.7, edge * 1.4) * boot), 'center')
       }
@@ -113,12 +156,14 @@ export class Hud {
       const from = side < 0 ? 145 : 35, to = side < 0 ? 215 : -35, color = warn ? AMBER : ICE
       const end = from + (to - from) * boot
       this.arc(X, Y, R, from, end, ink(ICE, 0.4), 2)
-      for (let i = 0; i <= 20; i++) {
-        const a = rad(from + ((to - from) * i) / 20)
-        if (i / 20 > boot) break
-        const inner = R - (i % 5 ? 5 : 11)
-        c.strokeStyle = ink(ICE, i % 5 ? 0.45 : 0.8); c.lineWidth = 1.25
-        c.beginPath(); c.moveTo(X + Math.cos(a) * inner, Y + Math.sin(a) * inner); c.lineTo(X + Math.cos(a) * (R - 1), Y + Math.sin(a) * (R - 1)); c.stroke()
+      for (const long of [false, true]) {
+        c.beginPath()
+        for (let i = 0; i <= 20 * boot; i++) {
+          if ((i % 5 === 0) !== long) continue
+          const a = rad(from + ((to - from) * i) / 20), inner = R - (long ? 11 : 5)
+          c.moveTo(X + Math.cos(a) * inner, Y + Math.sin(a) * inner); c.lineTo(X + Math.cos(a) * (R - 1), Y + Math.sin(a) * (R - 1))
+        }
+        this.line(ink(ICE, long ? 0.8 : 0.45), 1.25)
       }
       const share = Math.max(0, Math.min(1, value / top)) * boot
       if (share > 0.002) this.arc(X, Y, R + 5, from, from + (to - from) * share, ink(color, strong), 4)
@@ -146,14 +191,16 @@ export class Hud {
 
     // Horizon
     c.save(); c.translate(X, Y); c.rotate(rad(-shown.roll)); c.translate(0, shown.pitch * 3)
-    c.strokeStyle = ink(ICE, (flying ? 0.55 : 0.25) * boot); c.lineWidth = 1.5
-    for (const side of [-1, 1]) { c.beginPath(); c.moveTo(side * R * 0.74, 0); c.lineTo(side * R * 0.5, 0); c.lineTo(side * R * 0.5, 7); c.stroke() }
+    c.beginPath()
+    for (const side of [-1, 1]) { c.moveTo(side * R * 0.74, 0); c.lineTo(side * R * 0.5, 0); c.lineTo(side * R * 0.5, 7) }
+    this.line(ink(ICE, (flying ? 0.55 : 0.25) * boot), 1.5)
     c.restore()
 
     // Middle mark, or the running move
     const busy = t.program && t.progress !== null
-    c.strokeStyle = ink(WHITE, 0.5 * boot); c.lineWidth = 1.25
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.beginPath(); c.moveTo(X + dx * 5, Y + dy * 5); c.lineTo(X + dx * 12, Y + dy * 12); c.stroke() }
+    c.beginPath()
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(X + dx * 5, Y + dy * 5); c.lineTo(X + dx * 12, Y + dy * 12) }
+    this.line(ink(WHITE, 0.5 * boot), 1.25)
     if (busy) { this.arc(X, Y, 24, -90, 270, ink(ICE, 0.18), 2.5); this.arc(X, Y, 24, -90, -90 + 360 * Math.max(0.01, t.progress!), ink(AMBER, 0.95), 2.5) }
 
     // Arrow back home
@@ -168,18 +215,18 @@ export class Hud {
 
   private brackets(b: Box, color: string, width: number, share = 0.24) {
     const c = this.c, [x, y, w, h] = b, l = Math.max(7, Math.min(w, h) * share)
-    c.strokeStyle = color; c.lineWidth = width
     c.beginPath()
     for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x + w, y + h, -1, -1], [x, y + h, 1, -1]]) { c.moveTo(cx + sx * l, cy); c.lineTo(cx, cy); c.lineTo(cx, cy + sy * l) }
-    c.stroke()
+    this.line(color, width)
   }
 
   private world(W: number, H: number, now: number) {
     const c = this.c, s = get(), f = cover(W, H)
-    const place = (b: Box): Box => [f.x + b[0] * f.w, f.y + b[1] * f.h, b[2] * f.w, b[3] * f.h]
+    const place = (id: string | number, box: Box, lag: number): Box => { const b = this.follow.place(id, box, lag); return [f.x + b[0] * f.w, f.y + b[1] * f.h, b[2] * f.w, b[3] * f.h] }
+    this.follow.tidy()
     const lock = live.lock
     for (const t of live.boxes) {
-      const b = place(t.box)
+      const b = place(t.id, t.box, 0)
       if (lock && lock.state === 'locked') {       // no second frame around the locked thing
         const l = lock.box, ix = Math.min(t.box[0] + t.box[2], l[0] + l[2]) - Math.max(t.box[0], l[0]), iy = Math.min(t.box[1] + t.box[3], l[1] + l[3]) - Math.max(t.box[1], l[1])
         if (ix > 0 && iy > 0 && (ix * iy) / (t.box[2] * t.box[3]) > 0.5) continue
@@ -188,7 +235,7 @@ export class Hud {
       if (b[2] > 26) this.text(t.label, Math.max(b[0], 6), b[1] < 74 ? b[1] + b[3] + 16 : b[1] - 6, 13, ink(WHITE, 0.85), 'left', 500)
     }
     if (lock) {
-      const goal = place(lock.box)
+      const goal = place('lock', lock.box, 0)
       if (!this.lockBox || this.lockLabel !== lock.label) { this.lockAt = now; this.lockLabel = lock.label; this.lockBox = goal }
       this.lockBox = this.lockBox.map((v, i) => v + (goal[i] - v) * 0.55) as Box
       const age = this.still ? 1 : Math.min(1, (now - this.lockAt) / 220), grow = (1 - age) ** 2 * 60, [x, y, w, h] = this.lockBox

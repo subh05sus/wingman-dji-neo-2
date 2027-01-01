@@ -78,6 +78,7 @@ class Recorder:
         began, written = time.monotonic(), 0
         try:
             while not self.stopping.is_set() and time.monotonic() - began < 900:
+                self.frames.want(self.RATE)
                 image, _, _ = self.frames.latest(5)
                 due = int((time.monotonic() - began) * self.RATE) + 1
                 if image is not None and due > written:

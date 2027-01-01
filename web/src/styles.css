@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --ink: oklch(0.145 0.014 245); --glass: oklch(0.19 0.018 240 / 0.8); --raise: oklch(0.29 0.022 235 / 0.75); --raise-2: oklch(0.36 0.026 232 / 0.85); --line: oklch(0.8 0.05 220 / 0.17);
+  --ink: oklch(0.145 0.014 245); --glass: oklch(0.19 0.018 240 / 0.88); --raise: oklch(0.29 0.022 235 / 0.75); --raise-2: oklch(0.36 0.026 232 / 0.85); --line: oklch(0.8 0.05 220 / 0.17);
   --text: oklch(0.965 0.008 220); --soft: oklch(0.82 0.026 222); --ice: oklch(0.885 0.072 214); --amber: oklch(0.84 0.14 76); --on-amber: oklch(0.24 0.05 70); --red: oklch(0.66 0.2 27); --good: oklch(0.85 0.12 160);
   --r: 16px; --out: cubic-bezier(0.2, 0.8, 0.2, 1); --gap: max(18px, env(safe-area-inset-left));
   font-family: 'Saira Variable', system-ui, sans-serif; font-stretch: 94%; font-size: 15px; line-height: 1.45; color: var(--text); -webkit-font-smoothing: antialiased;
@@ -57,20 +57,20 @@ small { font-size: 13px; color: var(--soft); display: block; line-height: 1.35; 
 .top-left b, .top-left span { text-shadow: 0 0 5px rgb(0 10 20 / 0.9), 0 1px 2px rgb(0 10 20 / 0.9); }
 .live-dot::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--red); margin-right: 7px; }
 .top-right { right: var(--gap); }
-.segments { display: flex; padding: 4px; border-radius: 14px; background: var(--glass); backdrop-filter: blur(12px); }
+.segments { display: flex; padding: 4px; border-radius: 14px; background: var(--glass); }
 .segments button { min-height: 36px; padding: 0 13px; border-radius: 10px; color: var(--soft); font-weight: 500; transition: background 0.14s, color 0.14s; flex: 1; }
 .segments button:hover { color: var(--text); }
 .segments button[aria-checked='true'] { background: var(--raise-2); color: var(--text); }
-.top-right .button { background: var(--glass); backdrop-filter: blur(12px); }
+.top-right .button { background: var(--glass); }
 .top-right .button[aria-pressed='true'] { background: var(--ice); }
 
 /* Feature dock and panel */
-.dock { position: absolute; right: var(--gap); top: 50%; transform: translateY(-54%); display: grid; gap: 2px; padding: 6px; border-radius: 20px; background: var(--glass); backdrop-filter: blur(12px); }
+.dock { position: absolute; right: var(--gap); top: 50%; transform: translateY(-54%); display: grid; gap: 2px; padding: 6px; border-radius: 20px; background: var(--glass); }
 .dock button { width: 62px; height: 56px; border-radius: 14px; display: grid; place-content: center; justify-items: center; gap: 2px; color: var(--soft); transition: background 0.14s, color 0.14s; }
 .dock span { font-size: 12px; font-weight: 500; }
 .dock button:hover { background: var(--raise); color: var(--text); }
 .dock button[aria-pressed='true'] { background: var(--ice); color: oklch(0.24 0.04 225); }
-.panel { position: absolute; right: calc(var(--gap) + 86px); top: 74px; width: min(372px, calc(100vw - 130px)); max-height: calc(100vh - 210px); display: flex; flex-direction: column; border-radius: 22px; background: oklch(0.17 0.017 242 / 0.93); backdrop-filter: blur(18px); box-shadow: 0 18px 50px rgb(0 5 12 / 0.45); animation: panel 0.22s var(--out); transform-origin: right center; }
+.panel { position: absolute; right: calc(var(--gap) + 86px); top: 74px; width: min(372px, calc(100vw - 130px)); max-height: calc(100vh - 210px); display: flex; flex-direction: column; border-radius: 22px; background: oklch(0.17 0.017 242 / 0.96); box-shadow: 0 18px 50px rgb(0 5 12 / 0.45); animation: panel 0.22s var(--out); transform-origin: right center; }
 @keyframes panel { from { opacity: 0; transform: translateX(14px) scale(0.98); } }
 .panel > header { display: flex; justify-content: space-between; align-items: center; padding: 12px 10px 4px 22px; }
 .panel h2 { font-size: 21px; }
@@ -153,7 +153,7 @@ meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, var(--ic
 .map canvas { display: block; width: 100%; height: 176px; cursor: pointer; filter: drop-shadow(0 1px 4px rgb(0 10 20 / 0.7)); }
 .map-pin { position: absolute; left: 0; bottom: 0; display: flex; }
 .map-pin .quiet { background: var(--glass); margin-left: 6px; }
-.card { padding: 18px; border-radius: 20px; background: oklch(0.17 0.017 242 / 0.9); backdrop-filter: blur(14px); display: grid; gap: 12px; animation: rise 0.25s var(--out); }
+.card { padding: 18px; border-radius: 20px; background: oklch(0.17 0.017 242 / 0.95); display: grid; gap: 12px; animation: rise 0.25s var(--out); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .card p { color: var(--soft); }
 .card h3 { font-size: 20px; }
@@ -181,7 +181,7 @@ meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, var(--ic
 .captions p[data-who='alert'] { background: oklch(0.45 0.16 27 / 0.95); font-weight: 600; }
 .captions img { display: block; width: 210px; border-radius: 9px; margin: 4px auto 8px; }
 .hearing { opacity: 0.8; }
-.command { display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 32px; background: var(--glass); backdrop-filter: blur(14px); }
+.command { display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 32px; background: var(--glass); }
 .command input { flex: 1; min-width: 0; height: 52px; border: 0; background: none; outline: none; font-size: 17px; padding: 0 6px 0 10px; }
 .command:focus-within { background: oklch(0.2 0.018 240 / 0.95); box-shadow: 0 0 0 2px oklch(0.885 0.072 214 / 0.5); }
 .orb, .side { width: 52px; height: 52px; border-radius: 50%; display: grid; place-content: center; flex: none; transition: background 0.14s, color 0.14s, transform 0.14s var(--out); }
@@ -201,7 +201,7 @@ meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, var(--ic
 /* Bottom right */
 .controls { position: absolute; right: var(--gap); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; gap: 10px; width: 262px; }
 .controls .row > * { flex: 1; }
-.controls .button:not(.main) { background: var(--glass); backdrop-filter: blur(12px); }
+.controls .button:not(.main) { background: var(--glass); }
 .controls .button:not(.main):hover { background: var(--raise-2); }
 .record i { width: 13px; height: 13px; border-radius: 50%; background: var(--red); transition: border-radius 0.16s; }
 .record[aria-pressed='true'] { background: oklch(0.93 0.02 220) !important; color: oklch(0.25 0.03 240); } .record[aria-pressed='true'] i { border-radius: 3px; }
@@ -235,7 +235,7 @@ meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, var(--ic
 .room { position: absolute; inset: 0; z-index: 4; background: var(--ink); animation: fade 0.2s; }
 .room-view { position: absolute; inset: 0; } .room-view canvas { display: block; cursor: grab; } .room-view canvas:active { cursor: grabbing; }
 .room-top { position: absolute; inset: 14px var(--gap) auto; display: flex; justify-content: space-between; align-items: center; pointer-events: none; } .room-top > * { pointer-events: auto; } .room-top div { display: flex; gap: 8px; } .room-top h2 { font-size: 22px; }
-.room-bottom { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 16px; align-items: center; padding: 8px 8px 8px 20px; border-radius: 20px; background: var(--glass); backdrop-filter: blur(12px); white-space: nowrap; } .room-bottom strong { font-size: 21px; font-variant-numeric: tabular-nums; } .room-bottom .button:first-child { margin-left: -12px; } .keys { color: var(--soft); padding-right: 12px; } .room-bottom > .tabular { min-width: 62px; }
+.room-bottom { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 16px; align-items: center; padding: 8px 8px 8px 20px; border-radius: 20px; background: var(--glass); white-space: nowrap; } .room-bottom strong { font-size: 21px; font-variant-numeric: tabular-nums; } .room-bottom .button:first-child { margin-left: -12px; } .keys { color: var(--soft); padding-right: 12px; } .room-bottom > .tabular { min-width: 62px; }
 .room-wait { position: absolute; inset: 0; display: grid; place-content: center; font-size: 19px; color: var(--soft); pointer-events: none; }
 
 /* Helmet: you in front, the drone's picture floating beside you */

@@ -202,6 +202,22 @@ class Lock:
             self.state, self.lost_at, self.weak, self.doubt = 'locked', None, 0, 0
 
 
+def ahead(track, now):
+    """Where a moving thing should be by now."""
+    x, y, w, h = track['box']
+    dt = min(.5, now - track['at'])
+    return [x + track['speed'][0] * dt, y + track['speed'][1] * dt, w, h]
+
+
+def same(a, b):
+    """How likely two boxes are the same thing, 0 for no. A thin walker can step clear of their last box, so a near one of the same height counts too."""
+    share = overlap(a, b)
+    if share > .2:
+        return 1 + share
+    dx, dy = abs(a[0] + a[2] / 2 - b[0] - b[2] / 2), abs(a[1] + a[3] / 2 - b[1] - b[3] / 2)
+    return max(0., .5 - dx / b[2] / 3) if dx < b[2] * 1.5 and dy < b[3] * .15 and .75 < a[3] / b[3] < 1.33 else 0.
+
+
 class Vision:
     """One thread that looks at new pictures. Work is only done while something needs it."""
 
@@ -221,6 +237,7 @@ class Vision:
         self.threads = []
         self.fov = 80.
         self.detected_at, self.turn = 0., 0
+        self.taken = 0.     # when the picture being looked at was made
         self.flying = lambda: False     # the detector also works for safety while flying
 
     def start(self):
@@ -353,15 +370,17 @@ class Vision:
     def _watch(self):
         number = 0
         while self.running.is_set():
-            image, number, _ = self.frames.wait(number)
+            if self.target_lock is not None:
+                self.frames.want(24)
+            image, number, pose = self.frames.wait(number)
             if image is None:
                 continue
-            began = time.monotonic()
-            self.step(image)
+            began, self.taken = time.monotonic(), self.frames.at
+            self.step(image, pose)
             if self.target_lock is None:
                 time.sleep(max(0, .1 - (time.monotonic() - began)))
 
-    def step(self, image):
+    def step(self, image, pose=None):
         now = time.monotonic()
         self.aspect = image.shape[1] / image.shape[0]
         with self.lock:
@@ -387,19 +406,21 @@ class Vision:
         elif not wanted:
             with self.lock:
                 self.tracks = []
-        self._publish(lock)
+        self._publish(lock, pose)
 
     def _associate(self, found):
         tracks, used = [], set()
         now = time.monotonic()
         for label, score, *box in sorted(found, key=lambda f: -f[1]):
-            best = max((t for t in self.tracks if t['label'] == label and t['id'] not in used), key=lambda t: overlap(t['box'], box), default=None)
-            if best and overlap(best['box'], box) > .2:
+            best = max((t for t in self.tracks if t['label'] == label and t['id'] not in used), key=lambda t: same(ahead(t, now), box), default=None)
+            if best and same(ahead(best, now), box) > 0:
                 used.add(best['id'])
-                best = {**best, 'score': score, 'at': now, 'hits': best['hits'] + 1}
-                best['box'] = [o * .35 + n * .65 for o, n in zip(best['box'], box)]
+                old, dt = best['box'], max(.03, now - best['at'])
+                new = [o * .35 + n * .65 for o, n in zip(ahead(best, now), box)]
+                speed = [max(-1.5, min(1.5, v * .5 + (new[i] + new[i + 2] / 2 - old[i] - old[i + 2] / 2) / dt * .5)) for i, v in enumerate(best['speed'])]
+                best = {**best, 'score': score, 'at': now, 'hits': best['hits'] + 1, 'box': new, 'speed': speed}
             else:
-                best = {'id': self.next_id, 'label': label, 'score': score, 'box': list(box), 'at': now, 'hits': 1}
+                best = {'id': self.next_id, 'label': label, 'score': score, 'box': list(box), 'at': now, 'hits': 1, 'speed': [0., 0.]}
                 self.next_id += 1
                 used.add(best['id'])
             if best['hits'] == 4:
@@ -408,14 +429,14 @@ class Vision:
         tracks += [t for t in self.tracks if t['id'] not in used and now - t['at'] < .8]
         self.tracks = tracks
 
-    def _publish(self, lock):
+    def _publish(self, lock, pose=None):
         with self.lock:
             boxes = [{'id': t['id'], 'label': t['label'], 'score': round(t['score'], 2), 'box': [round(float(v), 4) for v in t['box']]} for t in self.tracks if t['hits'] > 1] if self.labels_on else []
             mine = None
             if self.target_lock:
                 k = self.target_lock
                 mine = {'label': getattr(k, 'title', k.label), 'state': k.state, 'score': round(k.score, 2), 'box': [round(float(v), 4) for v in k.box]}
-        self.hub.emit('vision', boxes=boxes, lock=mine)
+        self.hub.emit('vision', boxes=boxes, lock=mine, seen=pose and [round(float(v), 3) for v in pose[3:5]], age=round(min(1., time.monotonic() - self.taken), 3))
 
     # --------------------------------------------------------------- depth
     def estimate_depth(self, image, width=392):

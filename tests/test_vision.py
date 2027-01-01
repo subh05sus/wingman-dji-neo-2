@@ -99,3 +99,13 @@ def test_a_few_weak_pictures_do_not_lose_the_target():
     for _ in range(4):
         lock.follow(image)
     assert lock.state == 'lost'
+
+
+def test_a_walker_stays_one_person():
+    v, clock = vision(), [0.]
+    v.tracks = []
+    for k in range(12):         # moves more than their own width between two looks
+        v._associate([('person', .9, .1 + k * .03, .4, .022, .12), ('person', .9, .8, .4, .03, .15)])
+        for t in v.tracks:
+            t['at'] -= .2
+    assert len(v.tracks) == 2 and v.next_id == 3

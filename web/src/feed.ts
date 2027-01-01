@@ -1,4 +1,5 @@
-import { live, onPicture, sendBytes } from './store'
+import { Scene } from './scene'
+import { live, onPicture, onView, send, sendBytes } from './store'
 
 const VERTEX = `#version 300 es
 in vec2 p; out vec2 uv; void main(){ uv = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`
@@ -23,6 +24,7 @@ void main(){
   } else if (mode == 4) { c = heat(clamp(lum(uv)*.95+c.r*.12-c.b*.08, 0., 1.)); }
   vec2 v = uv-.5; c *= .9-dot(v,v)*.62; color = vec4(c*dim,1.);
 }`
+const DELAY = 0.03        // seconds the picture runs behind, so that a late message never makes it stutter
 const MODES: Record<string, number> = { normal: 0, night: 1, edges: 2, depth: 3, heat: 4 }
 
 /** Draws the camera picture through a shader, filling the canvas. */
@@ -31,6 +33,11 @@ export class Feed {
   dim = 1
   private gl: WebGL2RenderingContext
   private at: Record<string, WebGLUniformLocation | null> = {}
+  private program: WebGLProgram
+  private world: Scene | null = null
+  private loads = 0
+  private views: number[][] = []
+  private ahead = Infinity
   private textures: WebGLTexture[]
   private video: HTMLVideoElement | null = null
   private timer = 0
@@ -38,17 +45,17 @@ export class Feed {
 
   constructor(public canvas: HTMLCanvasElement) {
     const gl = (this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' })!)
-    const program = gl.createProgram()!
+    const program = (this.program = gl.createProgram()!)
     for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
       const shader = gl.createShader(type)!
       gl.shaderSource(shader, source); gl.compileShader(shader)
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader')
       gl.attachShader(program, shader)
     }
-    gl.linkProgram(program); gl.useProgram(program)
+    gl.bindAttribLocation(program, 0, 'p'); gl.linkProgram(program); gl.useProgram(program)
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    gl.enableVertexAttribArray(0); gl.bindAttribLocation(program, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(program, 'p'), 2, gl.FLOAT, false, 0, 0)
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     for (const name of ['img', 'depth', 'px', 'mode', 't', 'dim']) this.at[name] = gl.getUniformLocation(program, name)
     this.textures = [0, 1].map((unit) => {
       const texture = gl.createTexture()!
@@ -58,7 +65,51 @@ export class Feed {
       return texture
     })
     gl.uniform1i(this.at.img, 0); gl.uniform1i(this.at.depth, 1)
-    onPicture.add(this.show)
+    onPicture.add(this.show); onView.add(this.view)
+  }
+
+  /** Lets the graphics chip draw a practice scene. Until it is ready, and if it cannot, pictures come from Wingman. */
+  async scene(name: string | null) {
+    const mine = ++this.loads
+    this.world?.close(); this.world = null; this.views = []; this.ahead = Infinity; live.own = false
+    if (!name) return
+    try {
+      const world = await Scene.load(this.gl, name)
+      if (this.loads !== mine) return world.close()
+      this.world = world; live.own = true; live.width = 1280; live.height = 720
+      cancelAnimationFrame(this.timer)
+      this.timer = requestAnimationFrame(this.fly)
+      send({ type: 'want', what: 'pose' })
+    } catch (e) { console.warn('Scene drawn by Wingman instead:', e) }
+  }
+
+  private view = (v: number[]) => {
+    const now = performance.now() / 1000 - v[0]
+    this.ahead = now < this.ahead ? now : this.ahead + (now - this.ahead) * 0.004        // how the two clocks differ, from the messages that came quickest
+    this.views.push(v)
+    if (this.views.length > 30) this.views.shift()
+  }
+
+  private last = 0
+  private drawn = ''
+  private fly = (now: number) => {
+    if (!this.world) return
+    this.timer = requestAnimationFrame(this.fly)
+    const views = this.views, gap = now - this.last
+    if (!views.length || document.hidden || gap < 11) return         // at most about 60 a second, also on a 120 Hz screen
+    const t = now / 1000 - this.ahead - DELAY
+    let i = views.length - 1
+    while (i > 0 && views[i][0] > t) i--
+    const a = views[i], b = views[Math.min(i + 1, views.length - 1)], k = b === a ? 0 : Math.max(0, Math.min(1, (t - a[0]) / (b[0] - a[0])))
+    const at = a.map((v, n) => v + (n === 4 ? ((((b[4] - v + 180) % 360) + 360) % 360) - 180 : b[n] - v) * k)
+    const key = at.slice(1, 6).map((v) => v.toFixed(3)).join()
+    if (key === this.drawn && gap < 30) return                       // hovering: only the people move, 30 a second is enough
+    this.last = now; this.drawn = key
+    live.pose = [at[1] - at[6], at[2] - at[7], at[3], at[4], at[5]]
+    const gl = this.gl
+    this.world.draw(at[0], at.slice(1, 6))
+    gl.useProgram(this.program); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.world.output)
+    this.draw(this.world.width, this.world.height)
   }
 
   private load(unit: number, source: TexImageSource) {
@@ -68,6 +119,7 @@ export class Feed {
   }
 
   private show = (picture: ImageBitmap, kind: number) => {
+    if (kind === 1 && this.world) return
     this.load(kind === 1 ? 0 : 1, picture)
     if (kind === 1) this.draw(picture.width, picture.height)
   }
@@ -76,7 +128,7 @@ export class Feed {
     const gl = this.gl
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h }
     gl.viewport(0, 0, w, h)
-    gl.uniform2f(this.at.px, 1 / w, 1 / h); gl.uniform1i(this.at.mode, MODES[this.mode] ?? 0); gl.uniform1f(this.at.t, (performance.now() / 1000) % 60); gl.uniform1f(this.at.dim, this.dim)
+    gl.uniform2f(this.at.px, 1 / Math.min(w, 1280), 1 / Math.min(h, 720)); gl.uniform1i(this.at.mode, MODES[this.mode] ?? 0); gl.uniform1f(this.at.t, (performance.now() / 1000) % 60); gl.uniform1f(this.at.dim, this.dim)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
@@ -109,5 +161,5 @@ export class Feed {
     step()
   }
 
-  close() { onPicture.delete(this.show); this.webcam(null); this.gl.getExtension('WEBGL_lose_context')?.loseContext() }
+  close() { onPicture.delete(this.show); onView.delete(this.view); this.scene(null); this.webcam(null); this.gl.getExtension('WEBGL_lose_context')?.loseContext() }
 }

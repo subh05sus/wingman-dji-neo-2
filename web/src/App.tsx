@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { closeCamera, openCamera, toggleHands, watchHead } from './camera'
 import { Feed } from './feed'
-import { cover, Hud } from './hud'
+import { cover, Hud, turned } from './hud'
 import { FlightMap } from './map'
 import { closePanel, DOCK, Panels } from './panels'
 import { act, api, change, connect, get, hear, live, note, onEvent, send, set, use, type Line } from './store'
@@ -44,7 +44,11 @@ export function App() {
 function Picture() {
   const feed = useRef<HTMLCanvasElement>(null), hud = useRef<HTMLCanvasElement>(null), engine = useRef<Feed | null>(null), marks = useRef<Hud | null>(null), from = useRef<[number, number] | null>(null)
   const mode = use((s) => s.mode), source = use((s) => s.source), view = use((s) => s.view)
-  useEffect(() => { const f = (engine.current = new Feed(feed.current!)), h = (marks.current = new Hud(hud.current!)); return () => { f.close(); h.close() } }, [])
+  useEffect(() => { const f = (engine.current = new Feed(feed.current!)), h = (marks.current = new Hud(hud.current!))
+    const pick = (e: { type: string; source?: string; scene?: string }) => { if (e.type === 'hello' || e.type === 'source') f.scene(e.source === 'sim' ? e.scene! : null) }
+    pick({ type: 'hello', source: get().source, scene: get().scene }); onEvent.add(pick)
+    return () => { onEvent.delete(pick); f.close(); h.close() }
+  }, [])
   useEffect(() => { if (engine.current) engine.current.mode = mode }, [mode])
   useEffect(() => {
     if (source === 'none' || source === 'off') engine.current?.clear()
@@ -53,7 +57,7 @@ function Picture() {
     openCamera().then((v) => { if (open) engine.current?.webcam(v); else closeCamera() }, (e) => { open = false; note(e.message, 'warning') })
     return () => { engine.current?.webcam(null); if (open) { open = false; closeCamera() } }
   }, [source])
-  const at = (e: React.PointerEvent) => { const c = cover(innerWidth, innerHeight); return [(e.clientX - c.x) / c.w, (e.clientY - c.y) / c.h] as const }
+  const at = (e: React.PointerEvent) => { const c = cover(innerWidth, innerHeight), p = turned((e.clientX - c.x) / c.w, (e.clientY - c.y) / c.h, live.pose.slice(3, 5), live.seen); return [p.u, p.v] as const }
   return (
     <>
       <canvas ref={feed} className="feed" />
