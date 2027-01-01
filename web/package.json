@@ -1,0 +1,27 @@
+{
+  "name": "wingman-hud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run wasm && vite",
+    "wasm": "node -e \"require('fs').cpSync('node_modules/@mediapipe/tasks-vision/wasm','public/mp/wasm',{recursive:true})\"",
+    "build": "npm run wasm && tsc --noEmit && vite build",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/saira": "^6.0.2",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "license": "MIT"
+}
