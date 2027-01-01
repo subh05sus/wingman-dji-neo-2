@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: If you use Wingman in your work, please cite it.
+title: "Wingman: fly a DJI Neo 2 with Claude as co-pilot"
+type: software
+authors:
+  - given-names: Subhadip
+    family-names: Saha
+    alias: subh05sus
+repository-code: https://github.com/subh05sus/wingman-dji-neo-2
+license: MIT
+version: 0.1.0
+date-released: 2027-01-01

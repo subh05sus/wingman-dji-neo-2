@@ -1,0 +1,19 @@
+# Wingman
+
+> Open source Mac app to fly a DJI Neo 2 drone with Claude as co-pilot: heads-up display in the browser, voice and hand control, AI camera shots, Room to 3D scans, treasure hunt, phone remote, and an MCP server for Claude Code. Includes a simulator, so no drone is needed to try it. MIT licence. Unofficial, and flown only in the simulator so far; not yet on a real Neo 2.
+
+## Docs
+
+- [README](README.md): what it is, five-minute start
+- [Getting started](docs/GETTING_STARTED.md): install, first simulator flight, keys, hands
+- [Features](docs/FEATURES.md): every feature and what to say
+- [Connect a DJI Neo 2](docs/CONNECT_YOUR_NEO_2.md): Bluetooth, Wi-Fi and first real flight
+- [Safety](docs/SAFETY.md): limits, obstacle braking, battery rules
+- [Claude Code and MCP](docs/CLAUDE_CODE.md): MCP setup, tools, local API
+- [Room to 3D](docs/ROOM_TO_3D.md): scan a room with a drone, webcam or phone video
+- [Games](docs/GAMES.md): treasure hunt, hide and seek, ring race, crystal hunt
+- [Phone](docs/PHONE.md): the phone as a screen and remote
+- [Protocol notes](docs/PROTOCOL.md): DJI Neo 2 Bluetooth, Wi-Fi, DUML, video and flight commands
+- [Architecture](docs/ARCHITECTURE.md): modules, data flow, adding an action
+- [Tested](docs/TESTED.md): what was verified and what was not
+- [FAQ](docs/FAQ.md): SDK, supported drones, cost, offline use, legal
