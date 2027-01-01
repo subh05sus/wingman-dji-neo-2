@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#0a1119"><title>Wingman</title>
+<style>
+:root{color-scheme:dark;--ink:#0a1119;--raise:#1d2b36;--raise2:#2b3d4a;--text:#eff6f9;--soft:#b4c6cf;--ice:#a5e4f5;--amber:#ffbe5c;--red:#e5473a;font:16px/1.4 system-ui,sans-serif;color:var(--text);-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;margin:0}html,body{height:100%;background:var(--ink);overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input{font:inherit;color:inherit;border:0}button{min-height:48px;border-radius:14px;background:var(--raise);padding:0 14px;font-weight:600;touch-action:manipulation;user-select:none;-webkit-user-select:none}button:active{background:var(--raise2)}button:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.view{position:relative;background:#000;flex:none}.view img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.view p{position:absolute;left:0;right:0;bottom:0;padding:26px 14px 9px;display:flex;justify-content:space-between;gap:10px;background:linear-gradient(transparent,rgb(3 9 14/.85));font-variant-numeric:tabular-nums}
+main{flex:1;overflow-y:auto;padding:14px;display:grid;gap:14px;align-content:start}
+.say{min-height:24px;color:var(--ice);font-size:17px;text-wrap:pretty}.say[data-bad]{color:var(--amber)}
+.row{display:flex;gap:8px}.row>*{flex:1}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+form{display:flex;gap:8px}input[type=text]{flex:1;min-width:0;height:50px;border-radius:25px;background:var(--raise);padding:0 20px}form button{border-radius:25px;min-width:74px}
+.main{background:var(--amber);color:#2a1a00}.main:active{background:#ffd08a}
+footer{flex:none;display:flex;gap:10px;padding:10px 14px 14px}footer button{flex:1;min-height:76px;border-radius:20px;font-size:23px;font-weight:700}.land{background:var(--amber);color:#2a1a00}.stop{background:var(--red)}.land:active{background:#ffd08a}.stop:active{background:#ff6a5c}
+.hold{position:relative;overflow:hidden;flex:1;touch-action:none}.hold i{position:absolute;inset:0;background:#ffe3b3;transform:scaleX(0);transform-origin:left;transition:transform .15s}.hold.on i{transform:none;transition:transform 1s linear}.hold span{position:relative}
+section{display:grid;gap:10px;padding:16px;border-radius:20px;background:#14202a}h2{font-size:19px}blockquote{margin:0;font-size:21px;line-height:1.35;text-wrap:pretty}small{color:var(--soft);font-size:14px}progress{width:100%;height:8px;accent-color:var(--amber)}
+label.button{display:grid;place-content:center;min-height:54px;border-radius:14px;background:var(--amber);color:#2a1a00;font-weight:650;text-align:center}label.button.plain{background:var(--raise);color:var(--text)}label.button input{display:none}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="view"><img id="video" alt="Live picture"><p><span id="state">Connecting</span><span id="numbers"></span></p></div>
+<main>
+  <p class="say" id="say" role="log" aria-live="polite"></p>
+  <section id="ask" hidden><h2 id="why"></h2><div class="row"><button class="main hold" id="approve"><i></i><span>Hold to take off</span></button><button id="decline">Not now</button></div></section>
+  <section id="hunt" hidden><h2 id="hunt-title"></h2><blockquote id="riddle"></blockquote><div id="clues"></div><progress id="hunt-busy" hidden></progress>
+    <label class="button" id="snap">Take a photo of it<input type="file" accept="image/*" capture="environment" id="answer"></label>
+    <div class="row"><button id="hint">Hint</button><button id="skip">Skip</button><button id="end">End</button></div></section>
+  <form id="talk"><input type="text" id="words" placeholder="Tell Wingman what to do" aria-label="Tell Wingman what to do" autocomplete="off" enterkeyhint="send"><button>Send</button></form>
+  <div class="grid" id="air" hidden><button data-do="shot" data-kind="circle">Circle</button><button data-do="shot" data-kind="dronie">Dronie</button><button data-do="shot" data-kind="follow">Follow</button><button data-do="camera" data-change="15">Look up</button><button data-do="camera" data-change="-15">Look down</button><button data-do="come_back">Come back</button></div>
+  <div class="grid"><button data-do="photo">Photo</button><button id="record">Record</button><button id="guard">Guard</button></div>
+  <section id="offer"><h2>Treasure hunt with this phone</h2><small>Take four to eight photos of the place. Claude hides the treasure in them and writes riddles. No drone needed.</small><label class="button plain">Add photos of the place<input type="file" accept="image/*" multiple id="place"></label></section>
+  <section><h2>Room to 3D</h2><small id="scan">Film a slow walk around the room, moving sideways as well as turning, then choose the video here.</small><progress id="up" max="1" value="0" hidden></progress><label class="button plain">Choose a video<input type="file" accept="video/*" id="room"></label></section>
+</main>
+<footer id="ground" hidden><button class="main hold" id="takeoff"><i></i><span>Hold to take off</span></button></footer>
+<footer id="flying" hidden><button class="land" id="land">Land</button><button class="stop" id="stop">Stop</button></footer>
+<script>
+const $=(id)=>document.getElementById(id),names={ready:'On the ground',flying:'Flying',landing:'Landing',taking_off:'Taking off',offline:'No picture',connecting:'Connecting',watching:'Watching'};let after=0,first=true,s={},quiet=0
+const tell=(t,bad)=>{$('say').textContent=t||'';bad?$('say').dataset.bad=1:delete $('say').dataset.bad}
+async function post(path,body){const r=await fetch(path,{method:'POST',body:body instanceof FormData?body:JSON.stringify(body)}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'That did not work.');return d}
+const act=(name,args)=>post('/act',{name,arguments:args||{}}).then(d=>{if(d.text)tell(d.text)},e=>tell(e.message,1))
+function hold(b,done){let t;const off=()=>{clearTimeout(t);b.classList.remove('on')};b.onpointerdown=()=>{b.classList.add('on');t=setTimeout(()=>{off();navigator.vibrate?.(60);done()},1000)};b.onpointerup=b.onpointerleave=b.onpointercancel=off;b.oncontextmenu=e=>e.preventDefault()}
+hold($('takeoff'),()=>act('takeoff'));hold($('approve'),()=>s.pending&&act('approve',{id:s.pending.id}));$('decline').onclick=()=>act('decline')
+$('stop').onpointerdown=()=>{navigator.vibrate?.(40);act('stop')};$('land').onpointerdown=()=>{navigator.vibrate?.(40);act('land')}
+document.querySelectorAll('[data-do]').forEach(b=>b.onclick=()=>act(b.dataset.do,b.dataset.kind?{kind:b.dataset.kind}:b.dataset.change?{change:+b.dataset.change}:{}))
+$('record').onclick=()=>act('record',{on:!s.recorder});$('guard').onclick=()=>act('guard',{on:!s.jobs.includes('guard')})
+$('talk').onsubmit=e=>{e.preventDefault();const t=$('words').value.trim();if(t)tell('You: '+t),post('/say',{text:t}).catch(x=>tell(x.message,1));$('words').value='';$('words').blur()}
+$('hint').onclick=()=>act('hunt_hint');$('skip').onclick=()=>act('hunt_skip');$('end').onclick=()=>act('hunt_stop')
+const small=(f)=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>{const k=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(i.src);c.toBlob(ok,'image/jpeg',.85)};i.onerror=()=>no(Error('That picture could not be read.'));i.src=URL.createObjectURL(f)})
+$('answer').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('hunt-busy').hidden=false;try{const b=new FormData;b.append('file',await small(f),'a.jpg');tell((await post('/picture',b)).text)}catch(x){tell(x.message,1)}$('hunt-busy').hidden=true}
+$('place').onchange=async e=>{const fs=[...e.target.files].slice(0,8);e.target.value='';if(!fs.length)return;tell('Sending the photos');try{const b=new FormData;for(const f of fs)b.append('file',await small(f),'p.jpg');tell((await post('/hunt',b)).text)}catch(x){tell(x.message,1)}}
+$('room').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new XMLHttpRequest,b=new FormData;b.append('file',f);$('up').hidden=false;r.upload.onprogress=p=>$('up').value=p.loaded/p.total;r.onloadend=()=>{$('up').hidden=true;tell(r.status===200?'Got it. The room appears on your Mac.':(r.responseText&&JSON.parse(r.responseText).error)||'The upload stopped.',r.status!==200)};r.open('POST','/scan');r.send(b)}
+function show(){const up=['flying','taking_off','landing','link_lost'].includes(s.state),can=s.braking!=='',h=s.hunt
+$('state').textContent=s.source==='webcam'?'Webcam':s.program||names[s.state]||s.state;$('numbers').textContent=up?`${(s.altitude||0).toFixed(1)} m up   ${s.distance.toFixed(0)} m away   ${s.battery}%`:s.battery&&can?`${s.battery}%`:'';$('flying').hidden=!up;$('ground').hidden=!(s.state==='ready'&&can)
+$('air').hidden=s.state!=='flying';$('ask').hidden=!s.pending;if(s.pending)$('why').textContent=s.pending.why||'Take off?';$('record').textContent=s.recorder?'Stop clip':'Record';$('guard').textContent=s.jobs.includes('guard')?'Guard off':'Guard'
+$('hunt').hidden=!h;$('offer').hidden=!!h&&h.phase!=='done';if(h){const p=h.phase==='playing';$('hunt-title').textContent=p?`Riddle ${h.at+1} of ${h.rounds.length}, ${h.score} points`:h.phase==='done'?`${h.score} points. Well hunted!`:'Hiding the treasure';$('riddle').textContent=h.riddle||'';$('clues').textContent=h.hints.join(' ');$('snap').hidden=!p;$('hint').disabled=!h.hints_left;$('hint').hidden=$('skip').hidden=!p}
+const c=s.scan;$('scan').textContent=c.state==='collecting'?`Looking at the video, ${c.views} pictures so far`:c.state==='building'?c.step:c.state==='ready'?`${c.name} is ready on your Mac.`:c.error||'Film a slow walk around the room, moving sideways as well as turning, then choose the video here.'}
+async function poll(){try{s=await(await fetch('/state?after='+after)).json();for(const e of s.events){after=e.n;if(!first&&(e.type!=='say'||e.who!=='you'))tell(e.text,e.type==='warning'||e.type==='alert'),e.type==='alert'&&navigator.vibrate?.([200,100,200])}after=Math.max(after,s.number);first=false;show()}catch{$('state').textContent='No connection'}setTimeout(poll,document.hidden?2500:500)}
+const v=$('video'),start=()=>{v.src='/stream?'+Date.now()};v.onerror=()=>setTimeout(start,1500);start();document.addEventListener('visibilitychange',()=>document.hidden?v.removeAttribute('src'):start());poll()
+</script>
+</body>
+</html>
